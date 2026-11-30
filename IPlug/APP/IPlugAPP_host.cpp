@@ -113,6 +113,7 @@ bool IPlugAPPHost::InitState()
       GetPrivateProfileString("audio", "outdev", "Built-in Output", buf, STRBUFSZ, mINIPath.Get()); mState.mAudioOutDev.Set(buf);
 
       //audio
+      mInputChosen = GetPrivateProfileInt("audio", "inputchosen", 1, mINIPath.Get()) == 1; // missing: an INI from before the rule, kept as it was
       mState.mAudioInChanL = GetPrivateProfileInt("audio", "in1", 1, mINIPath.Get()); // 1 is first audio input
       mState.mAudioInChanR = GetPrivateProfileInt("audio", "in2", 2, mINIPath.Get());
       mState.mAudioOutChanL = GetPrivateProfileInt("audio", "out1", 1, mINIPath.Get()); // 1 is first audio output
@@ -172,6 +173,7 @@ void IPlugAPPHost::UpdateINI()
 
   WritePrivateProfileString("audio", "indev", mState.mAudioInDev.Get(), ini);
   WritePrivateProfileString("audio", "outdev", mState.mAudioOutDev.Get(), ini);
+  WritePrivateProfileString("audio", "inputchosen", mInputChosen ? "1" : "0", ini);
 
   sprintf(buf, "%u", mState.mAudioInChanL);
   WritePrivateProfileString("audio", "in1", buf, ini);
@@ -713,6 +715,9 @@ int IPlugAPPHost::AudioCallback(void* pOutputBuffer, void* pInputBuffer, uint32_
   
   if (startWait && !_this->mAudioDone)
   {
+    if (!_this->mInputChosen && pInputBufferD) // silent until the user confirms the audio settings (see mInputChosen)
+      memset(pInputBufferD, 0, nFrames * nins * sizeof(double));
+
     if (doFade)
       ApplyFades(pInputBufferD, nins, nFrames, _this->mAudioEnding);
     

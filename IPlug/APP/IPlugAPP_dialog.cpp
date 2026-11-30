@@ -327,13 +327,16 @@ WDL_DLGRET IPlugAPPHost::PreferencesDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wPar
       switch (LOWORD(wParam))
       {
         case IDOK:
+          _this->mInputChosen = true; // the user confirmed the input (Sonorics: silent until then, see mInputChosen)
           if (mActiveState != mState)
             _this->TryToChangeAudio();
 
           EndDialog(hwndDlg, IDOK); // INI file will be changed see MainDialogProc
           break;
         case IDAPPLY:
+          _this->mInputChosen = true;
           _this->TryToChangeAudio();
+          _this->UpdateINI();
           break;
         case IDCANCEL:
           EndDialog(hwndDlg, IDCANCEL);

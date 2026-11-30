@@ -34,6 +34,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <atomic>
 
 #include "wdltypes.h"
 #include "wdlstring.h"
@@ -255,6 +256,11 @@ private:
   bool mAudioEnding = false;
   bool mAudioDone = false;
   bool mNoIO = false;
+
+  /** Sonorics (Dan, 2026-11-29): on a first run (no settings.ini yet) the input stays silent until the user confirms the
+   *  audio settings once (OK or Apply), so a default input that is a loopback of the output (an interface's "Loopback"
+   *  device) cannot feed back. Saved in the INI as "inputchosen"; an INI from before the rule keeps its input live. */
+  std::atomic<bool> mInputChosen { false };
 
   /** The ID of the operating system's default input device if detected */
   std::optional<uint32_t> mDefaultInputDev;
