@@ -250,7 +250,7 @@ int IPlugAPPHost::GetMIDIPortNumber(ERoute direction, const char* nameToTest) co
     if (nameStrView == "virtual input") return 1;
   #endif
     
-    for (int i = 0; i < mMidiIn->getPortCount(); i++)
+    for (int i = 0; mMidiIn && i < mMidiIn->getPortCount(); i++) // none in no-I/O or screenshot mode (InitMidi)
     {
       if (nameStrView == mMidiIn->getPortName(i).c_str())
         return (i + start);
@@ -265,7 +265,7 @@ int IPlugAPPHost::GetMIDIPortNumber(ERoute direction, const char* nameToTest) co
     if (nameStrView == "virtual output") return 1;
   #endif
   
-    for (int i = 0; i < mMidiOut->getPortCount(); i++)
+    for (int i = 0; mMidiOut && i < mMidiOut->getPortCount(); i++)
     {
       if (nameStrView == mMidiOut->getPortName(i).c_str())
         return (i + start);
