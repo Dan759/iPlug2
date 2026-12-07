@@ -1043,6 +1043,13 @@ void IGraphicsWin::CreateGLContext()
 
   glGetError();
 
+  // SwapBuffers must not wait for the vblank: the vblank thread already paces the frames, and every plugin window of a
+  // host shares its UI thread, so with the driver's default (interval 1) two open editors each blocked on the other's
+  // swap and both ran at half the screen's rate. DWM composes the window, so no tearing.
+  using SwapIntervalFunc = BOOL(WINAPI*)(int);
+  if (auto swapInterval = reinterpret_cast<SwapIntervalFunc>(wglGetProcAddress("wglSwapIntervalEXT")))
+    swapInterval(0);
+
   ReleaseDC(mPlugWnd, dc);
 }
 
