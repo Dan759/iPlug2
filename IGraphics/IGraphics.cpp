@@ -927,7 +927,9 @@ void IGraphics::DrawControl(IControl* pControl, const IRECT& bounds, float scale
     }
     
     PrepareRegion(clipBounds);
+    mDrawingControl = pControl;
     pControl->Draw(*this);
+    mDrawingControl = nullptr;
 #ifdef AAX_API
     pControl->DrawPTHighlight(*this);
 #endif

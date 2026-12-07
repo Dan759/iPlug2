@@ -1161,6 +1161,9 @@ public:
   
   /** @return Ptr to the control that launched the text entry */
   IControl* GetControlInTextEntry() { return mInTextEntry; }
+
+  /** @return The control whose Draw() is running, or nullptr outside a control's draw (layout checks: which control drew a text) */
+  IControl* GetDrawingControl() const { return mDrawingControl; }
   
   /** Called when the text entry is dismissed, to reset mInTextEntry */
   void ClearInTextEntryControl() { mInTextEntry = nullptr; }
@@ -1883,6 +1886,7 @@ private:
   std::unordered_map<ITouchID, IControl*> mCapturedMap; // associative array of touch ids to control pointers, the same control can be touched multiple times
   IControl* mMouseOver = nullptr;
   IControl* mInTextEntry = nullptr;
+  IControl* mDrawingControl = nullptr;
   IControl* mInPopupMenu = nullptr;
   void* mPlatformContext = nullptr;
   bool mIsContextMenu = false;
