@@ -106,6 +106,10 @@ public:
    * @param mod A struct indicating which modifier keys are held for the event */
   virtual void OnMouseDblClick(float x, float y, const IMouseMod& mod);
 
+  /** Sonorics: true once, after the default OnMouseDblClick ran (the control does not use double clicks): IGraphics
+   * then takes the second click as a click, so fast clicks are never lost. */
+  bool TakeDblClickUnhandled() { const bool was = mDblClickUnhandled; mDblClickUnhandled = false; return was; }
+
   /** Implement this method to respond to a mouse wheel event on this control. 
    * @param x The X coordinate of the mouse event
    * @param y The Y coordinate of the mouse event
@@ -569,6 +573,7 @@ protected:
   bool mPromptShowsParamLabel = false;
   /** if mGraphics::mHandleMouseOver = true, this will be true when the mouse is over control. If you need finer grained control of mouseovers, you can override OnMouseOver() and OnMouseOut() */
   bool mMouseIsOver = false;
+  bool mDblClickUnhandled = false;
   WDL_String mTooltip;
 
   IColor mPTHighlightColor = COLOR_RED;

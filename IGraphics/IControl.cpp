@@ -257,11 +257,8 @@ void IControl::OnMouseDown(float x, float y, const IMouseMod& mod)
 
 void IControl::OnMouseDblClick(float x, float y, const IMouseMod& mod)
 {
-  #ifdef AAX_API
-  PromptUserInput(GetValIdxForPos(x, y));
-  #else
-  SetValueToDefault(GetValIdxForPos(x, y));
-  #endif
+  // Sonorics: a control that does not use double clicks takes the second click as a click (IGraphics::OnMouseDblClick).
+  mDblClickUnhandled = true;
 }
 
 void IControl::OnMouseOver(float x, float y, const IMouseMod& mod)

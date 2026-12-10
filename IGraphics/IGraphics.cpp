@@ -1241,7 +1241,17 @@ bool IGraphics::OnMouseDblClick(float x, float y, const IMouseMod& mod)
     else
     {
       pControl->OnMouseDblClick(x, y, mod);
-      ReleaseMouseCapture();
+      if (pControl->TakeDblClickUnhandled()) // Sonorics: it does not use double clicks: a second click
+      {
+        IMouseInfo info;
+        info.x = x;
+        info.y = y;
+        info.ms = mod;
+        std::vector<IMouseInfo> list {info};
+        OnMouseDown(list);
+      }
+      else
+        ReleaseMouseCapture();
     }
   }
     
