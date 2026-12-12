@@ -425,6 +425,13 @@ public:
    * @return \c true if the control is marked dirty. */
   virtual bool IsDirty();
 
+  /** Sonorics (region drawing, IGraphics::SetRegionDrawing): the part of the control its Draw() always covers with
+   * opaque pixels. What lies under it, drawn by controls attached before this one, is never redrawn there while it is
+   * shown. Return false (the default) when no part is surely opaque.
+   * @param r The opaque part, in the same coordinates as GetRECT()
+   * @return true if r is set */
+  virtual bool GetOpaqueRECT(IRECT& r) const { return false; }
+
   /** Disable/enable default prompt for user input
    * @param disable Set true to disable prompt */
   void DisablePrompt(bool disable) { mDisablePrompt = disable; }

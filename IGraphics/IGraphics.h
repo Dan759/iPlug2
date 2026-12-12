@@ -787,6 +787,15 @@ private:
   
   /** Prepare a particular area of the display for drawing, normally resulting in clipping of the region.
    * @param bounds The rectangular region to prepare  */
+  /** Sonorics (region drawing): prepare the union of several rectangles. */
+  void PrepareRegion(const IRECTList& rects)
+  {
+    PathTransformReset(true);
+    PathClear();
+    SetClipRegion(rects);
+    mClipRECT = BoundsOf(rects);
+  }
+
   void PrepareRegion(const IRECT& bounds)
   {
     PathTransformReset(true);
@@ -800,6 +809,17 @@ private:
   virtual void CompleteRegion(const IRECT& bounds) {}
 
   virtual void SetClipRegion(const IRECT& r) = 0;
+
+  /** Sonorics (region drawing): clip to the union of several rectangles. Backends without it clip to their bounds. */
+  virtual void SetClipRegion(const IRECTList& rects) { SetClipRegion(BoundsOf(rects)); }
+
+  static IRECT BoundsOf(const IRECTList& rects)
+  {
+    IRECT r = rects.Get(0);
+    for (int i = 1; i < rects.Size(); i++)
+      r = r.Union(rects.Get(i));
+    return r;
+  }
 
 public:
 #pragma mark - Platform implementation
@@ -1103,6 +1123,13 @@ public:
   /** Enables strict drawing mode. When enabled, only dirty controls are redrawn.
    * When disabled, all controls are redrawn on each frame.
    * @param strict Set /c true to enable strict drawing mode */
+  /** Sonorics, 2026-12-12: draw by region. A dirty control's area, and the parts any control draws, leave out what an
+   * opaque control attached after it covers (IControl::GetOpaqueRECT), and every control is drawn once a frame, clipped
+   * to the parts of the dirty region it meets (not once per dirty rectangle). A knob on an opaque panel over a moving
+   * graph is then never redrawn because the graph moves. Off by default (iPlug2's own drawing). */
+  void SetRegionDrawing(bool on) { mRegionDrawing = on; SetAllControlsDirty(); }
+  bool GetRegionDrawing() const { return mRegionDrawing; }
+
   void SetStrictDrawing(bool strict);
 
   /* Enables layout on resize. This means IGEditorDelegate:LayoutUI() will be called when the GUI is resized */
@@ -1288,6 +1315,7 @@ private:
    * @param bounds The clipping bounds for the draw operation
    * @param scale The current draw scale */
   void DrawControl(IControl* pControl, const IRECT& bounds, float scale);
+  void DrawControlRegion(IControl* pControl, const IRECTList& rects, float scale); // region drawing
   
   /** Shows a pop up/contextual menu in relation to a rectangular region of the graphics context
    * @param control A reference to the IControl creating this pop-up menu. If it exists IControl::OnPopupMenuSelection() will be called on successful selection
@@ -1901,6 +1929,16 @@ private:
   int mLastClickedParam = kNoParameter;
   bool mEnableMouseOver = false;
   bool mStrict = false;
+  bool mRegionDrawing = false; // SetRegionDrawing
+  std::vector<std::pair<int, IRECT>> mOpaque; // region drawing: (control index, opaque part) this frame
+  IRECTList mDrawPieces; // region drawing: the parts of the dirty region one control draws
+  IRECTList mClipScratch; // region drawing: PathClipRegion's pieces
+  bool mClipPiecesActive = false; // region drawing: a control is drawing inside mDrawPieces
+  int mDrawIndex = 0; // region drawing: the control being drawn, in drawing order
+  std::vector<IRECT> mPieceScratch, mPieceNext; // region drawing: a control's pieces
+  int mDrawLogFrame = 0; // IGRAPHICS_DRAW_LOG (IsDirty)
+  int mDrawLogDrawn = 0;
+  void* mDrawLogNow = nullptr; // the log's FILE while the frame it reports draws
   bool mEnableTooltips = false;
   bool mShowControlBounds = false;
   bool mShowAreaDrawn = false;

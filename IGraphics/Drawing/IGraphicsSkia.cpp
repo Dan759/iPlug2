@@ -485,18 +485,10 @@ void IGraphicsSkia::DrawResize()
     void* pixels = bmpInfo->bmiColors;
 
     SkImageInfo info = SkImageInfo::Make(w, h, kN32_SkColorType, kPremul_SkAlphaType, nullptr);
-    // Tell Skia the screen's subpixel layout when ClearType is on, so text is drawn with
-    // subpixel antialiasing like the rest of Windows (without it Skia falls back to greyscale
-    // antialiasing, which looks blurry at small sizes).
-    SkPixelGeometry geometry = kUnknown_SkPixelGeometry;
-    BOOL smoothing = FALSE;
-    UINT smoothingType = 0, orientation = FE_FONTSMOOTHINGORIENTATIONRGB;
-    if (SystemParametersInfo(SPI_GETFONTSMOOTHING, 0, &smoothing, 0) && smoothing &&
-        SystemParametersInfo(SPI_GETFONTSMOOTHINGTYPE, 0, &smoothingType, 0) && smoothingType == FE_FONTSMOOTHINGCLEARTYPE)
-    {
-      SystemParametersInfo(SPI_GETFONTSMOOTHINGORIENTATION, 0, &orientation, 0);
-      geometry = orientation == FE_FONTSMOOTHINGORIENTATIONBGR ? kBGR_H_SkPixelGeometry : kRGB_H_SkPixelGeometry;
-    }
+    // Greyscale text antialiasing, as on the GPU (Sonorics, 2026-12-12): a control drawn from a copy in a layer (region
+    // drawing) cannot have subpixel text, so subpixel text drawn straight would change look between frames. (Subpixel
+    // text, from ClearType's layout, was used here before.)
+    const SkPixelGeometry geometry = kUnknown_SkPixelGeometry;
     const SkSurfaceProps props(0, geometry);
     mSurface = SkSurfaces::WrapPixels(info, pixels, sizeof(uint32_t) * w, &props);
   #else
@@ -629,7 +621,15 @@ void IGraphicsSkia::DrawBitmap(const IBitmap& bitmap, const IRECT& dest, int src
 #endif
     
   if (image->mIsSurface)
+  {
+#ifdef IGRAPHICS_CPU
+    // Sonorics: the surface's snapshot, kept by Skia until the surface is drawn on again (SkSurface::draw copied
+    // its pixels every time: a layer drawn each frame, 2026-12-12).
+    mCanvas->drawImage(image->mSurface->makeImageSnapshot(), 0.0, 0.0, samplingOptions, &p);
+#else
     image->mSurface->draw(mCanvas, 0.0, 0.0, samplingOptions, &p);
+#endif
+  }
   else
     mCanvas->drawImage(image->mImage, 0.0, 0.0, samplingOptions, &p);
     
@@ -819,6 +819,8 @@ void IGraphicsSkia::PathFill(const IPattern& pattern, const IFillOptions& option
 {
   SkPaint paint = SkiaPaint(pattern, pBlend);
   paint.setStyle(SkPaint::kFill_Style);
+  if (!options.mAntiAlias)
+    paint.setAntiAlias(false);
   
   if (options.mFillRule == EFillRule::Winding)
     mMainPath.setFillType(SkPathFillType::kWinding);
@@ -958,6 +960,23 @@ void IGraphicsSkia::SetClipRegion(const IRECT& r)
   mCanvas->save();
   mCanvas->setMatrix(mClipMatrix);
   mCanvas->clipRect(SkiaRect(r));
+  mCanvas->setMatrix(mFinalMatrix);
+}
+
+void IGraphicsSkia::SetClipRegion(const IRECTList& rects)
+{
+  if (rects.Size() == 1)
+  {
+    SetClipRegion(rects.Get(0));
+    return;
+  }
+  mCanvas->restoreToCount(0);
+  mCanvas->save();
+  mCanvas->setMatrix(mClipMatrix);
+  SkPath path;
+  for (int i = 0; i < rects.Size(); i++)
+    path.addRect(SkiaRect(rects.Get(i))); // all clockwise: the winding fill is their union
+  mCanvas->clipPath(path, SkClipOp::kIntersect, false);
   mCanvas->setMatrix(mFinalMatrix);
 }
 

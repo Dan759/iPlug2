@@ -145,6 +145,7 @@ private:
 
   void PathTransformSetMatrix(const IMatrix& m) override;
   void SetClipRegion(const IRECT& r) override;
+  void SetClipRegion(const IRECTList& rects) override;
     
   void RenderPath(SkPaint& paint);
     

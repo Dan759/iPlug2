@@ -577,6 +577,9 @@ struct IFillOptions
 {
   EFillRule mFillRule { EFillRule::Winding };
   bool mPreserve { false };
+  /** Sonorics, 2026-12-12: off fills without antialiasing (Skia; others ignore it). For fills whose edges a stroke
+   *  covers: Skia's analytic antialiasing of a path that crosses itself re-sorts its edges on every row. */
+  bool mAntiAlias { true };
 
   IFillOptions(bool preserve = false, EFillRule fillRule = EFillRule::Winding)
   : mFillRule(fillRule)

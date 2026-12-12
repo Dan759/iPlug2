@@ -9,6 +9,7 @@
 */
 
 #include "IGraphics.h"
+#include <typeinfo>
 
 #define NANOSVG_IMPLEMENTATION
 #pragma warning(disable:4244) // float conversion
@@ -855,8 +856,23 @@ bool IGraphics::IsDirty(IRECTList& rects)
   ForAllControlsFunc([](IControl* pControl) { pControl->Animate(); } );
 
   bool dirty = false;
-    
-  auto func = [&dirty, &rects](IControl* pControl) {
+
+  // Region drawing: the opaque parts shown this frame, each with its control's place in the drawing order.
+  mOpaque.clear();
+  if (mRegionDrawing)
+  {
+    int index = 0;
+    ForAllControlsFunc([this, &index](IControl* pControl) {
+      IRECT r;
+      if (!pControl->IsHidden() && pControl->GetOpaqueRECT(r) && r.W() > 0.f && r.H() > 0.f)
+        mOpaque.emplace_back(index, r);
+      ++index;
+    });
+  }
+
+  int index = 0;
+  auto func = [this, &dirty, &rects, &index](IControl* pControl) {
+    const int at = index++;
     if (pControl->IsDirty())
     {
       // N.B padding outlines for single line outlines
@@ -867,12 +883,58 @@ bool IGraphics::IsDirty(IRECTList& rects)
         rectToAdd.Clank(pControl->GetParent()->GetRECT().GetPadded(0.75));
       }
       
-      rects.Add(rectToAdd);
       dirty = true;
+      if (mOpaque.empty())
+      {
+        rects.Add(rectToAdd);
+        return;
+      }
+      // Leave out what an opaque control drawn after this one covers: up to four pieces around each hole.
+      std::vector<IRECT> pieces{rectToAdd}, next;
+      for (const auto& [above, hole] : mOpaque)
+      {
+        if (above <= at)
+          continue;
+        next.clear();
+        for (const IRECT& p : pieces)
+        {
+          if (!p.Intersects(hole))
+          {
+            next.push_back(p);
+            continue;
+          }
+          const IRECT h = p.Intersect(hole);
+          if (h.T > p.T) next.emplace_back(p.L, p.T, p.R, h.T);
+          if (h.B < p.B) next.emplace_back(p.L, h.B, p.R, p.B);
+          if (h.L > p.L) next.emplace_back(p.L, h.T, h.L, h.B);
+          if (h.R < p.R) next.emplace_back(h.R, h.T, p.R, h.B);
+        }
+        pieces.swap(next);
+      }
+      for (const IRECT& p : pieces)
+        rects.Add(p);
     }
   };
     
   ForAllControlsFunc(func);
+
+  // Sonorics: IGRAPHICS_DRAW_LOG=<file> writes, every 288th frame (2 s at 144 Hz), which controls were dirty and how
+  // many were drawn the frame before: what keeps a window redrawing (2026-12-12).
+  static FILE* drawLog = [] { const char* path = getenv("IGRAPHICS_DRAW_LOG"); return path ? fopen(path, "w") : nullptr; }();
+  if (drawLog && ++mDrawLogFrame % 50 == 0)
+  {
+    fprintf(drawLog, "frame %d: drawn last frame %d\n", mDrawLogFrame, mDrawLogDrawn);
+    ForAllControlsFunc([](IControl* pControl) {
+      if (pControl->IsDirty())
+      {
+        const IRECT r = pControl->GetRECT();
+        fprintf(drawLog, "  dirty %s %.0f,%.0f %.0fx%.0f\n", typeid(*pControl).name(), r.L, r.T, r.W(), r.H());
+      }
+    });
+    fflush(drawLog);
+  }
+  mDrawLogDrawn = 0;
+  mDrawLogNow = drawLog && mDrawLogFrame % 50 == 0 ? drawLog : nullptr;
 
 #ifdef USE_IDLE_CALLS
   if (dirty)
@@ -912,6 +974,13 @@ void IGraphics::DrawControl(IControl* pControl, const IRECT& bounds, float scale
     if (clipBounds.W() <= 0.0 || clipBounds.H() <= 0)
       return;
     
+    ++mDrawLogDrawn;
+    if (mDrawLogNow)
+    {
+      const IRECT r = pControl->GetRECT();
+      fprintf(static_cast<FILE*>(mDrawLogNow), "  drawn %s %.0f,%.0f %.0fx%.0f\n", typeid(*pControl).name(), r.L, r.T, r.W(), r.H());
+    }
+
     IControl* pParent = pControl->GetParent();
     
     while (pParent)
@@ -962,6 +1031,78 @@ void IGraphics::Draw(const IRECT& bounds, float scale)
 #endif
 }
 
+void IGraphics::DrawControlRegion(IControl* pControl, const IRECTList& rects, float scale)
+{
+  if (!pControl || (pControl->IsHidden() && pControl != GetControl(0)))
+    return;
+  // N.B. Padding allows single line outlines on controls
+  IRECT limit = pControl->GetRECT().GetPadded(0.75).GetPixelAligned(scale);
+  for (IControl* pParent = pControl->GetParent(); pParent; pParent = pParent->GetParent())
+  {
+    limit = limit.Intersect(pParent->GetRECT().GetPadded(0.75).GetPixelAligned(scale));
+    if (limit.W() <= 0.f || limit.H() <= 0.f)
+      return;
+  }
+  // The parts of the region it meets, less what an opaque control drawn after it covers (it would be painted over).
+  mPieceScratch.clear();
+  for (int i = 0; i < rects.Size(); i++)
+  {
+    const IRECT piece = rects.Get(i).Intersect(limit);
+    if (piece.W() > 0.f && piece.H() > 0.f)
+      mPieceScratch.push_back(piece);
+  }
+  for (const auto& [above, hole] : mOpaque)
+  {
+    if (above <= mDrawIndex || mPieceScratch.empty())
+      continue;
+    mPieceNext.clear();
+    for (const IRECT& p : mPieceScratch)
+    {
+      if (!p.Intersects(hole))
+      {
+        mPieceNext.push_back(p);
+        continue;
+      }
+      const IRECT h = p.Intersect(hole);
+      if (h.T > p.T) mPieceNext.emplace_back(p.L, p.T, p.R, h.T);
+      if (h.B < p.B) mPieceNext.emplace_back(p.L, h.B, p.R, p.B);
+      if (h.L > p.L) mPieceNext.emplace_back(p.L, h.T, h.L, h.B);
+      if (h.R < p.R) mPieceNext.emplace_back(h.R, h.T, p.R, h.B);
+    }
+    mPieceScratch.swap(mPieceNext);
+  }
+  mDrawPieces.Clear();
+  for (const IRECT& p : mPieceScratch)
+    mDrawPieces.Add(p);
+  if (!mDrawPieces.Size())
+    return;
+
+  ++mDrawLogDrawn;
+  if (mDrawLogNow)
+  {
+    const IRECT r = pControl->GetRECT();
+    fprintf(static_cast<FILE*>(mDrawLogNow), "  drawn %s %.0f,%.0f %.0fx%.0f\n", typeid(*pControl).name(), r.L, r.T, r.W(), r.H());
+  }
+
+  mDrawingControl = pControl;
+  PrepareRegion(mDrawPieces);
+  mClipPiecesActive = true;
+  pControl->Draw(*this);
+  mClipPiecesActive = false;
+  mDrawingControl = nullptr;
+#ifdef AAX_API
+  pControl->DrawPTHighlight(*this);
+#endif
+#ifndef NDEBUG
+  if (mShowControlBounds)
+  {
+    PrepareRegion(mDrawPieces);
+    DrawRect(CONTROL_BOUNDS_COLOR, pControl->GetRECT());
+  }
+#endif
+  CompleteRegion(mDrawPieces.Bounds());
+}
+
 void IGraphics::Draw(IRECTList& rects)
 {
   if (!rects.Size())
@@ -970,6 +1111,15 @@ void IGraphics::Draw(IRECTList& rects)
   float scale = GetBackingPixelScale();
     
   BeginFrame();
+
+  if (mRegionDrawing)
+  {
+    rects.PixelAlign(scale);
+    mDrawIndex = 0;
+    ForAllControlsFunc([this, &rects, scale](IControl* pControl) { DrawControlRegion(pControl, rects, scale); ++mDrawIndex; });
+    EndFrame();
+    return;
+  }
     
   if (mStrict)
   {
@@ -2813,7 +2963,23 @@ void IGraphics::PathClipRegion(const IRECT r)
   IRECT drawArea = mLayers.empty() ? mClipRECT : mLayers.top()->Bounds();
   IRECT clip = r.Empty() ? drawArea : r.Intersect(drawArea);
   PathTransformSetMatrix(IMatrix());
-  SetClipRegion(clip);
+  if (mLayers.empty() && mClipPiecesActive && mDrawPieces.Size() > 1)
+  {
+    // Region drawing: the control's clip stays inside the pieces it was given (an opaque panel's place left out).
+    mClipScratch.Clear();
+    for (int i = 0; i < mDrawPieces.Size(); i++)
+    {
+      const IRECT piece = mDrawPieces.Get(i).Intersect(clip);
+      if (piece.W() > 0.f && piece.H() > 0.f)
+        mClipScratch.Add(piece);
+    }
+    if (mClipScratch.Size())
+      SetClipRegion(mClipScratch);
+    else
+      SetClipRegion(IRECT(clip.L, clip.T, clip.L, clip.T)); // nothing of it is to be drawn
+  }
+  else
+    SetClipRegion(clip);
   PathTransformSetMatrix(mTransform);
 }
 
