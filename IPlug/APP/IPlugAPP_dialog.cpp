@@ -571,7 +571,9 @@ WDL_DLGRET IPlugAPPHost::MainDlgProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPA
       // If in screenshot mode, start timer to take screenshot after UI initializes
       if (pAppHost->IsScreenshotMode())
       {
-        SetTimer(hwndDlg, IDT_SCREENSHOT_TIMER, 500, nullptr); // 500ms delay
+        // 500 ms, or IPLUG_SCREENSHOT_DELAY_MS (a plugin that fills its meters first, for captures)
+        const char* delay = getenv("IPLUG_SCREENSHOT_DELAY_MS");
+        SetTimer(hwndDlg, IDT_SCREENSHOT_TIMER, delay ? static_cast<UINT>(atoi(delay)) : 500, nullptr);
       }
 
       return 1;
